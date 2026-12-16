@@ -56,9 +56,9 @@ enum Tab {
 impl Tab {
     fn label(self) -> &'static str {
         match self {
-            Tab::All => "All",
-            Tab::Sights => "Sights",
-            Tab::Favourites => "Favourites",
+            Tab::All => "All 📷",
+            Tab::Sights => "Sights 👁",
+            Tab::Favourites => "Favourites ♥",
         }
     }
 }
