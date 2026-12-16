@@ -30,12 +30,15 @@ pub fn copy_files(_app: &gpui::App, paths: &[&Path]) -> Result<()> {
     copy_files_uri(paths)
 }
 
+/// Offer `paths` the way a portal-aware file manager does: `text/uri-list`
+/// for native receivers, plus `application/vnd.portal.filetransfer` (a
+/// FileTransfer portal key) so sandboxed receivers can retrieve copies
+/// through the document store regardless of their filesystem permissions.
 #[cfg(target_os = "linux")]
 pub fn copy_files_uri(paths: &[&Path]) -> Result<()> {
     use anyhow::anyhow;
 
-    // Wayland: gpui has no file clipboard, so offer text/uri-list
-    // the same payload a drag of these files carries.
+    let key = portal_transfer(paths).ok();
     let list = file_uri_list(paths);
     // Kill any selection owned from a previous copy, otherwise a
     // pasted-from offer keeps the clipboard and new copies are ignored.
@@ -44,13 +47,56 @@ pub fn copy_files_uri(paths: &[&Path]) -> Result<()> {
         wl_clipboard_rs::copy::Seat::All,
     )
     .ok();
+    let mut sources = vec![wl_clipboard_rs::copy::MimeSource {
+        source: wl_clipboard_rs::copy::Source::Bytes(list.into_bytes().into()),
+        mime_type: wl_clipboard_rs::copy::MimeType::Specific("text/uri-list".into()),
+    }];
+    if let Some(key) = &key {
+        sources.push(wl_clipboard_rs::copy::MimeSource {
+            source: wl_clipboard_rs::copy::Source::Bytes(key.clone().into_bytes().into()),
+            mime_type: wl_clipboard_rs::copy::MimeType::Specific(
+                "application/vnd.portal.filetransfer".into(),
+            ),
+        });
+    }
     wl_clipboard_rs::copy::Options::new()
-        .copy(
-            wl_clipboard_rs::copy::Source::Bytes(list.into_bytes().into()),
-            wl_clipboard_rs::copy::MimeType::Specific("text/uri-list".into()),
-        )
+        .copy_multi(sources)
         .map_err(|e| anyhow!("clipboard: {e}"))?;
     Ok(())
+}
+
+/// Register `paths` with the FileTransfer portal; returns the session key.
+/// Stale keys from our previous copy are stopped.
+#[cfg(target_os = "linux")]
+fn portal_transfer(paths: &[&Path]) -> Result<String> {
+    use std::{fs::File, sync::Mutex};
+
+    use ashpd::documents::file_transfer::{
+        AddFilesOptions, FileTransfer, StartTransferOptions,
+    };
+
+    static LAST_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+    async_io::block_on(async {
+        let proxy = FileTransfer::new().await?;
+        if let Some(old) = LAST_KEY.lock().unwrap().take() {
+            proxy.stop_transfer(&old).await.ok();
+        }
+        let key = proxy
+            .start_transfer(
+                StartTransferOptions::default()
+                    .set_writeable(false)
+                    .set_auto_stop(false),
+            )
+            .await?;
+        let files: Vec<File> =
+            paths.iter().map(File::open).collect::<std::io::Result<_>>()?;
+        proxy
+            .add_files(&key, &files.iter().collect::<Vec<_>>(), AddFilesOptions::default())
+            .await?;
+        *LAST_KEY.lock().unwrap() = Some(key.clone());
+        Ok(key)
+    })
 }
 
 fn file_uri_list(paths: &[&Path]) -> String {

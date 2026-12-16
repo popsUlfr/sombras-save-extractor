@@ -22,6 +22,9 @@ gpui-scroll = { git = "https://github.com/popsUlfr/gpui-scroll.git", branch = "c
 [target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "0.9"
 xdg = "3"
+# same version/runtime gpui_platform_linux uses — keeps one zbus in the graph
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "documents"] }
+async-io = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
