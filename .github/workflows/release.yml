@@ -1,0 +1,63 @@
+name: Release
+
+# Two ways to run:
+#   1. Push a tag like `v1.0.0`  ->  a real GitHub release is published with the builds.
+#   2. Run it manually from the Actions tab ("Run workflow")  ->  the same builds,
+#      but published as a *draft* release you can inspect before going live.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag for the draft release (e.g. v0.0.0-test)"
+        required: true
+        default: "v0.0.0-test"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries needed to link against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev libxcb1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --target x86_64-unknown-linux-gnu
+      - run: mkdir dist && cp target/x86_64-unknown-linux-gnu/release/sombras-save-extractor dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+      - run: mkdir dist && cp target/x86_64-pc-windows-msvc/release/sombras-save-extractor.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          draft: ${{ github.event_name == 'workflow_dispatch' }}
+          generate_release_notes: true

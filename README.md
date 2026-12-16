@@ -6,6 +6,14 @@ A companion app for the game [SOMBRAS: negative frames](https://store.steampower
 
 ## Download
 
+The latest version is on the [releases page](https://github.com/popsUlfr/sombras-save-extractor/releases), or use the direct links:
+
+- **Windows** (10/11, 64-bit): [sombras-save-extractor.exe](https://github.com/popsUlfr/sombras-save-extractor/releases/latest/download/sombras-save-extractor.exe)
+- **Linux** (x86_64): [sombras-save-extractor](https://github.com/popsUlfr/sombras-save-extractor/releases/latest/download/sombras-save-extractor)
+  + download the file, mark it executable (right-click → Properties → *Allow executing*, or `chmod +x`), and run it.
+
+Your photos are loaded automatically from the game's save folder (`%LOCALAPPDATA%\Sombras\Saved\SaveGames` on Windows, `~/.local/share/Steam/steamapps/compatdata/4553370/pfx/drive_c/users/steamuser/AppData/Local/Sombras/Saved/SaveGames` under Steam/Proton on Linux), or open any `.sav` file manually.
+
 ## Build
 
 ### Linux
