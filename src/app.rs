@@ -759,7 +759,8 @@ impl Render for PhotoAlbum {
                     .child(div().flex_1())
                     .when(n_selected > 0, |d| {
                         d.child(format!("{n_selected} selected"))
-                    }),
+                    })
+                    .child(div().ml_2().child(concat!("v", env!("CARGO_PKG_VERSION")))),
             )
     }
 }
