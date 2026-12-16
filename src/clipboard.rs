@@ -65,4 +65,3 @@ fn encode_uri_path(path: &str) -> String {
     }
     out
 }
-

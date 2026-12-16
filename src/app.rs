@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gpui::{
-    actions, div, img, px, rgb, App, AppContext, Bounds, ClickEvent, Context, ElementId, Entity,
-    ExternalDragPayload, FileDragPaths, FocusHandle, FontWeight, IntoElement, KeyBinding, Menu,
-    MenuItem, ObjectFit, Render, ScrollHandle, SharedString, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, prelude::*, size,
+    App, AppContext, Bounds, ClickEvent, Context, ElementId, Entity, ExternalDragPayload,
+    FileDragPaths, FocusHandle, FontWeight, IntoElement, KeyBinding, Menu, MenuItem, ObjectFit,
+    Render, ScrollHandle, SharedString, TitlebarOptions, Window, WindowBounds, WindowHandle,
+    WindowOptions, actions, div, img, prelude::*, px, rgb, size,
 };
 
 use crate::clipboard;
@@ -18,7 +18,7 @@ const PKG: &str = env!("CARGO_PKG_NAME");
 const DESC: &str = env!("CARGO_PKG_DESCRIPTION");
 /// Display name shown in the window title and desktop entry.
 const APP_NAME: &str = DESC;
-use gpui_scroll::{ScrollbarLayout, ScrollbarTheme, ScrollableExt, TrackClickBehavior};
+use gpui_scroll::{ScrollableExt, ScrollbarLayout, ScrollbarTheme, TrackClickBehavior};
 
 const BG: u32 = 0x14151A;
 const PANEL: u32 = 0x1C1E26;
@@ -138,7 +138,6 @@ pub fn run() {
     });
 }
 
-
 impl PhotoAlbum {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let slots = save::discover_slots();
@@ -211,7 +210,6 @@ impl PhotoAlbum {
         }
     }
 
-
     // === load ===
 
     fn begin_load(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -219,7 +217,10 @@ impl PhotoAlbum {
         self.selected.clear();
         self.scroll = ScrollHandle::default();
         self.set_status(
-            format!("Loading {}…", path.file_name().unwrap_or_default().to_string_lossy()),
+            format!(
+                "Loading {}…",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -290,13 +291,17 @@ impl PhotoAlbum {
                 let ix = *self.selected.iter().next().unwrap();
                 let path = self.photos[ix].image_path.clone();
                 match clipboard::copy_files(cx, &[&path]) {
-                    Ok(()) => {
-                        self.set_status(format!("Copied “{}” as JPEG file", self.photos[ix].name), cx)
-                    }
+                    Ok(()) => self.set_status(
+                        format!("Copied “{}” as JPEG file", self.photos[ix].name),
+                        cx,
+                    ),
                     Err(e) => self.set_status(format!("Copy failed: {e}"), cx),
                 }
             }
-            n => self.set_status(format!("Copy works with one photo selected, {n} selected"), cx),
+            n => self.set_status(
+                format!("Copy works with one photo selected, {n} selected"),
+                cx,
+            ),
         }
     }
 
@@ -337,9 +342,12 @@ impl PhotoAlbum {
             .iter()
             .enumerate()
             .filter_map(|(n, i)| {
-                self.photos
-                    .get(*i)
-                    .map(|p| (format!("{n:03}_{}.jpg", save::sanitize(&p.name)), p.image.clone()))
+                self.photos.get(*i).map(|p| {
+                    (
+                        format!("{n:03}_{}.jpg", save::sanitize(&p.name)),
+                        p.image.clone(),
+                    )
+                })
             })
             .collect();
         if items.is_empty() {
@@ -355,7 +363,12 @@ impl PhotoAlbum {
             .photos
             .iter()
             .enumerate()
-            .map(|(i, p)| (format!("{i:03}_{}.jpg", save::sanitize(&p.name)), p.image.clone()))
+            .map(|(i, p)| {
+                (
+                    format!("{i:03}_{}.jpg", save::sanitize(&p.name)),
+                    p.image.clone(),
+                )
+            })
             .collect();
         if items.is_empty() {
             self.set_status("Nothing loaded to export", cx);
@@ -377,7 +390,9 @@ impl PhotoAlbum {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some(dir) = rfd::FileDialog::new().set_title("Export photos").pick_folder()
+                    let Some(dir) = rfd::FileDialog::new()
+                        .set_title("Export photos")
+                        .pick_folder()
                     else {
                         return Ok((0, "Export cancelled".to_string()));
                     };
@@ -395,7 +410,10 @@ impl PhotoAlbum {
                     Ok::<_, std::io::Error>(if errors == 0 {
                         (done, format!("Exported {done} photos to {}", dir.display()))
                     } else {
-                        (done, format!("Exported {done}, {errors} failed → {}", dir.display()))
+                        (
+                            done,
+                            format!("Exported {done}, {errors} failed → {}", dir.display()),
+                        )
                     })
                 })
                 .await;
@@ -419,7 +437,8 @@ impl PhotoAlbum {
         label: S,
         active: bool,
         enabled: bool,
-        cx_handler: impl Fn(&mut PhotoAlbum, &ClickEvent, &mut Window, &mut Context<PhotoAlbum>) + 'static,
+        cx_handler: impl Fn(&mut PhotoAlbum, &ClickEvent, &mut Window, &mut Context<PhotoAlbum>)
+        + 'static,
     ) -> gpui::AnyElement {
         let label: SharedString = label.into();
         div()
@@ -433,12 +452,7 @@ impl PhotoAlbum {
             .when(!active && enabled, |d| d.hover(|d| d.bg(rgb(BORDER))))
             .when(enabled, |d| d.child(label.clone()))
             .when(!enabled, |d| {
-                d.child(
-                    div()
-                        .text_color(rgb(MUTED))
-                        .child(label)
-                        .opacity(0.4),
-                )
+                d.child(div().text_color(rgb(MUTED)).child(label).opacity(0.4))
             })
             .when(enabled, move |d| {
                 d.on_click(move |e: &ClickEvent, window: &mut Window, app: &mut App| {
@@ -509,7 +523,9 @@ impl PhotoAlbum {
                     .text_color(if selected { rgb(ACCENT) } else { rgb(FG) })
                     .truncate()
                     .child(photo.name.clone())
-                    .when(photo.favourite, |d| d.child("♥")),
+                    .when(photo.favourite, |d| d.child("♥"))
+                    .when(!photo.name.is_empty(), |d| d.child("👁"))
+                    .when(photo.ghost, |d| d.child("👻")),
             )
             .into_any_element()
     }
@@ -562,10 +578,7 @@ impl Render for PhotoAlbum {
             .iter()
             .enumerate()
             .map(|(i, path)| {
-                let name = path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy();
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let path = path.clone();
                 Self::button(
                     me.clone(),
@@ -593,9 +606,7 @@ impl Render for PhotoAlbum {
             .on_action(cx.listener(|m, _: &OpenSave, w, cx| m.begin_open(w, cx)))
             .on_action(cx.listener(|m, _: &SelectAll, _w, cx| m.on_select_all(cx)))
             .on_action(cx.listener(|m, _: &ClearSelection, _w, cx| m.on_clear(cx)))
-            .on_action(cx.listener(|m, _: &ExportSelected, w, cx| {
-                m.on_export_selected(w, cx)
-            }))
+            .on_action(cx.listener(|m, _: &ExportSelected, w, cx| m.on_export_selected(w, cx)))
             .on_action(cx.listener(|m, _: &ExportAll, w, cx| m.on_export_all(w, cx)))
             .on_action(cx.listener(|m, _: &NextTab, _w, cx| m.on_next_tab(cx)))
             .on_action(cx.listener(|m, _: &PrevTab, _w, cx| m.on_prev_tab(cx)))
@@ -616,12 +627,7 @@ impl Render for PhotoAlbum {
                             .text_color(rgb(ACCENT))
                             .child("SOMBRAS: negative frames"),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Photo Album"),
-                    )
+                    .child(div().text_sm().text_color(rgb(MUTED)).child("Photo Album"))
                     .child(div().w_6())
                     .children(slot_btns)
                     .child(Self::button(
@@ -637,9 +643,7 @@ impl Render for PhotoAlbum {
                         div()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .when(n_total > 0, |d| {
-                                d.child(format!("{n_total} photos"))
-                            }),
+                            .when(n_total > 0, |d| d.child(format!("{n_total} photos"))),
                     ),
             )
             .child(
@@ -652,56 +656,78 @@ impl Render for PhotoAlbum {
                     .bg(rgb(PANEL))
                     .border_b_1()
                     .border_color(rgb(BORDER))
-                    .children([(Tab::All, "all"), (Tab::Sights, "sights"), (Tab::Favourites, "fav")].map(|(tab, id)| {
-                        Self::button(
-                            me.clone(),
-                            id,
-                            tab.label(),
-                            self.tab == tab,
-                            loaded,
-                            move |album, _: &ClickEvent, _w, cx| {
-                                album.tab = tab;
-                                album.selected.clear();
-                                cx.notify();
-                            },
-                        )
-                    }))
+                    .children(
+                        [
+                            (Tab::All, "all"),
+                            (Tab::Sights, "sights"),
+                            (Tab::Favourites, "fav"),
+                        ]
+                        .map(|(tab, id)| {
+                            Self::button(
+                                me.clone(),
+                                id,
+                                tab.label(),
+                                self.tab == tab,
+                                loaded,
+                                move |album, _: &ClickEvent, _w, cx| {
+                                    album.tab = tab;
+                                    album.selected.clear();
+                                    cx.notify();
+                                },
+                            )
+                        }),
+                    )
                     .child(div().flex_1())
-                    .children([
-                        ("selall", "Select all", loaded),
-                        ("clear", "Clear", n_selected > 0),
-                    ]
-                    .map(|(id, label, enabled)| {
-                        Self::button(me.clone(), id, label, false, enabled, move |album, _: &ClickEvent, _w, cx| {
-                            if id == "selall" {
-                                album.selected = album.indices().into_iter().collect();
-                            } else {
-                                album.selected.clear();
-                            }
-                            cx.notify();
-                        })
-                    }
-                    ))
+                    .children(
+                        [
+                            ("selall", "Select all", loaded),
+                            ("clear", "Clear", n_selected > 0),
+                        ]
+                        .map(|(id, label, enabled)| {
+                            Self::button(
+                                me.clone(),
+                                id,
+                                label,
+                                false,
+                                enabled,
+                                move |album, _: &ClickEvent, _w, cx| {
+                                    if id == "selall" {
+                                        album.selected = album.indices().into_iter().collect();
+                                    } else {
+                                        album.selected.clear();
+                                    }
+                                    cx.notify();
+                                },
+                            )
+                        }),
+                    )
                     .child(div().w_3())
-                    .children([
-                        ("copy", "Copy"),
-                        ("exp_sel", "Export selected…"),
-                        ("exp_all", "Export all…"),
-                    ]
-                    .map(|(id, label)| {
-                        let enabled = match id {
-                            "copy" => n_selected == 1,
-                            "exp_sel" => n_selected > 0,
-                            _ => n_total > 0,
-                        };
-                        Self::button(me.clone(), id, label, false, enabled, move |album, _: &ClickEvent, window, cx| {
-                            match id {
-                                "copy" => album.on_copy(cx),
-                                "exp_sel" => album.on_export_selected(window, cx),
-                                _ => album.on_export_all(window, cx),
-                            }
-                        })
-                    }))
+                    .children(
+                        [
+                            ("copy", "Copy"),
+                            ("exp_sel", "Export selected…"),
+                            ("exp_all", "Export all…"),
+                        ]
+                        .map(|(id, label)| {
+                            let enabled = match id {
+                                "copy" => n_selected == 1,
+                                "exp_sel" => n_selected > 0,
+                                _ => n_total > 0,
+                            };
+                            Self::button(
+                                me.clone(),
+                                id,
+                                label,
+                                false,
+                                enabled,
+                                move |album, _: &ClickEvent, window, cx| match id {
+                                    "copy" => album.on_copy(cx),
+                                    "exp_sel" => album.on_export_selected(window, cx),
+                                    _ => album.on_export_all(window, cx),
+                                },
+                            )
+                        }),
+                    ),
             )
             .child(
                 div()
@@ -749,11 +775,13 @@ impl Render for DragBadge {
             .px_3()
             .py_2()
             .font_weight(FontWeight::BOLD)
-            .child(format!("{} photo{}", self.0, if self.0 == 1 { "" } else { "s" }))
+            .child(format!(
+                "{} photo{}",
+                self.0,
+                if self.0 == 1 { "" } else { "s" }
+            ))
     }
 }
-
-
 
 // === platform helpers ===
 
@@ -770,9 +798,9 @@ fn install_desktop_entry() {
     ) {
         let _ = std::fs::write(p, include_bytes!("../assets/icon.png"));
     }
-    let Ok(p) = bd.place_data_file(
-        Path::new("applications").join(PathBuf::from(format!("{PKG}.desktop"))),
-    ) else {
+    let Ok(p) =
+        bd.place_data_file(Path::new("applications").join(PathBuf::from(format!("{PKG}.desktop"))))
+    else {
         return;
     };
     let Ok(mut f) = std::fs::File::create(&p) else {
@@ -803,4 +831,3 @@ fn install_desktop_entry() {
 
 #[cfg(not(target_os = "linux"))]
 fn install_desktop_entry() {}
-
