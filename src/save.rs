@@ -445,8 +445,8 @@ pub fn save_dir() -> Option<PathBuf> {
 
 #[cfg(windows)]
 pub fn save_dir() -> Option<PathBuf> {
-    let appdata = std::env::var("APPDATA").ok()?;
-    Some(Path::new(&appdata).join("Local/Sombras/Saved/SaveGames"))
+    let local = std::env::var("LOCALAPPDATA").ok()?;
+    Some(Path::new(&local).join("Sombras/Saved/SaveGames"))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
