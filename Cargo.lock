@@ -4772,6 +4772,8 @@ dependencies = [
  "image",
  "log",
  "rfd",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
  "winresource",
  "wl-clipboard-rs",
  "xdg",

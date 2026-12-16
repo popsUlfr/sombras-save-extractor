@@ -548,6 +548,10 @@ impl PhotoAlbum {
                                 cx.notify();
                             }
                         });
+                        // gpui's Windows backend never starts an external
+                        // drag, so hand the files to OLE ourselves.
+                        #[cfg(windows)]
+                        crate::clipboard::start_drag(&drag_paths);
                         app.new(|_| DragBadge(badge_count))
                     })
                     .external_drag_payload(move |paths: &Arc<Vec<PathBuf>>, _w, _cx| {

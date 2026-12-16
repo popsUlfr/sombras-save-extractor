@@ -5,16 +5,15 @@ use anyhow::Result;
 /// Copy `paths` to the clipboard the way a file manager does: pasting into
 /// Explorer/Dolphin creates the original files with their original names.
 #[cfg(windows)]
-pub fn copy_files(app: &gpui::App, paths: &[&Path]) -> Result<()> {
-    use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths};
+pub fn copy_files(_app: &gpui::App, paths: &[&Path]) -> Result<()> {
+    win::copy_files(paths)
+}
 
-    let owned: Vec<_> = paths.iter().map(|p| (*p).to_path_buf()).collect();
-    app.write_to_clipboard(ClipboardItem {
-        entries: vec![ClipboardEntry::ExternalPaths(ExternalPaths(
-            owned.into_iter().collect(),
-        ))],
-    });
-    Ok(())
+/// Offer `paths` as an external file drag to the OS (Explorer etc.).
+/// Windows only: on Linux this is handled by gpui's Wayland backend.
+#[cfg(windows)]
+pub fn start_drag(paths: &[std::path::PathBuf]) {
+    win::start_drag(paths)
 }
 
 #[cfg(target_os = "linux")]
@@ -64,4 +63,217 @@ fn encode_uri_path(path: &str) -> String {
         }
     }
     out
+}
+
+/// Direct Win32 file clipboard + drag: gpui 0.3's Windows backend silently
+/// ignores ExternalPaths clipboard entries (write is a no-op) and never
+/// initiates external drags, so we drive CF_HDROP / DoDragDrop ourselves.
+#[cfg(windows)]
+mod win {
+    use std::mem::ManuallyDrop;
+    use std::path::{Path, PathBuf};
+    use std::ptr;
+    use std::thread;
+    use std::time::Duration;
+
+    use anyhow::{Result, anyhow};
+    use windows::Win32::Foundation::{
+        DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, DV_E_FORMATETC,
+        E_NOTIMPL, GlobalFree, HANDLE, HGLOBAL, POINT, S_OK,
+    };
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, DVASPECT_CONTENT, FORMATETC,
+        IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM,
+        STGMEDIUM_0, TYMED_HGLOBAL,
+    };
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::System::Ole::{
+        CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DoDragDrop, IDropSource, IDropSource_Impl,
+    };
+    use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+    use windows::Win32::UI::Shell::{DROPFILES, SHCreateStdEnumFmtEtc};
+    use windows::core::{BOOL, Error, HRESULT, implement};
+
+    // CF_HDROP payload: DROPFILES header + NUL-separated UTF-16 path list +
+    // final NUL (double-NUL terminated).
+    fn hdrop_bytes(paths: &[&Path]) -> Vec<u8> {
+        let wide: Vec<u16> = paths
+            .iter()
+            .flat_map(|p| {
+                let s = p.to_string_lossy();
+                s.encode_utf16().chain([0]).collect::<Vec<u16>>()
+            })
+            .chain([0])
+            .collect();
+        let hdr = std::mem::size_of::<DROPFILES>();
+        let mut buf = vec![0u8; hdr + wide.len() * 2];
+        let df = DROPFILES {
+            pFiles: hdr as u32,
+            pt: POINT { x: 0, y: 0 },
+            fNC: BOOL(0),
+            fWide: BOOL(1),
+        };
+        unsafe { ptr::write(buf.as_mut_ptr() as *mut DROPFILES, df) };
+        for (i, w) in wide.iter().enumerate() {
+            buf[hdr + i * 2..hdr + i * 2 + 2].copy_from_slice(&w.to_le_bytes());
+        }
+        buf
+    }
+
+    fn hdrop_global(data: &[u8]) -> windows::core::Result<HGLOBAL> {
+        let hmem = unsafe { GlobalAlloc(GMEM_MOVEABLE, data.len())? };
+        let p = unsafe { GlobalLock(hmem) } as *mut u8;
+        if p.is_null() {
+            unsafe {
+                let _ = GlobalFree(Some(hmem));
+            }
+            return Err(windows::core::Error::from_hresult(HRESULT(-1)));
+        }
+        unsafe { ptr::copy_nonoverlapping(data.as_ptr(), p, data.len()) };
+        let _ = unsafe { GlobalUnlock(hmem) };
+        Ok(hmem)
+    }
+
+    pub fn copy_files(paths: &[&Path]) -> Result<()> {
+        let data = hdrop_bytes(paths);
+        unsafe {
+            let mut opened = false;
+            for _ in 0..10 {
+                if OpenClipboard(None).is_ok() {
+                    opened = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(30));
+            }
+            if !opened {
+                return Err(anyhow!("clipboard busy"));
+            }
+            let hmem = hdrop_global(&data)?;
+            let _ = EmptyClipboard();
+            if SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(hmem.0))).is_err() {
+                let _ = GlobalFree(Some(hmem));
+                let _ = CloseClipboard();
+                return Err(anyhow!("clipboard write failed"));
+            }
+            let _ = CloseClipboard();
+        }
+        Ok(())
+    }
+
+    pub fn start_drag(paths: &[PathBuf]) {
+        let paths: Vec<PathBuf> = paths.to_vec();
+        thread::spawn(move || unsafe {
+            if CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().is_err() {
+                return;
+            }
+            let obj = FileDrag { paths };
+            let data: IDataObject = obj.clone().into();
+            let source: IDropSource = obj.into();
+            let mut effect = DROPEFFECT(0);
+            // Block in OLE's modal drag loop until the user drops or cancels.
+            let _ = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
+            CoUninitialize();
+        });
+    }
+
+    fn wants_hdrop(fmt: *const FORMATETC) -> bool {
+        !fmt.is_null()
+            && unsafe { (*fmt).cfFormat == CF_HDROP.0 && (*fmt).lindex == -1 }
+            && unsafe { (*fmt).tymed & TYMED_HGLOBAL.0 as u32 != 0 }
+            && unsafe { (*fmt).dwAspect == DVASPECT_CONTENT.0 }
+    }
+
+    #[derive(Clone)]
+    #[implement(IDropSource, IDataObject)]
+    struct FileDrag {
+        paths: Vec<PathBuf>,
+    }
+
+    impl IDropSource_Impl for FileDrag_Impl {
+        fn QueryContinueDrag(&self, escape: BOOL, state: MODIFIERKEYS_FLAGS) -> HRESULT {
+            if escape.as_bool() {
+                DRAGDROP_S_CANCEL
+            } else if state & MK_LBUTTON == MODIFIERKEYS_FLAGS(0) {
+                DRAGDROP_S_DROP
+            } else {
+                S_OK
+            }
+        }
+        fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT {
+            DRAGDROP_S_USEDEFAULTCURSORS
+        }
+    }
+
+    impl IDataObject_Impl for FileDrag_Impl {
+        fn GetData(&self, fmt: *const FORMATETC) -> windows::core::Result<STGMEDIUM> {
+            if !wants_hdrop(fmt) {
+                return Err(Error::from_hresult(DV_E_FORMATETC));
+            }
+            let refs: Vec<&Path> = self.paths.iter().map(|p| p.as_path()).collect();
+            let hmem = hdrop_global(&hdrop_bytes(&refs))?;
+            Ok(STGMEDIUM {
+                tymed: TYMED_HGLOBAL.0 as u32,
+                u: STGMEDIUM_0 { hGlobal: hmem },
+                pUnkForRelease: ManuallyDrop::new(None),
+            })
+        }
+        fn GetDataHere(
+            &self,
+            _fmt: *const FORMATETC,
+            _medium: *mut STGMEDIUM,
+        ) -> windows::core::Result<()> {
+            // Only TYMED_HGLOBAL via GetData is supported.
+            Err(Error::from_hresult(DV_E_FORMATETC))
+        }
+        fn QueryGetData(&self, fmt: *const FORMATETC) -> HRESULT {
+            if wants_hdrop(fmt) {
+                S_OK
+            } else {
+                DV_E_FORMATETC
+            }
+        }
+        fn GetCanonicalFormatEtc(
+            &self,
+            _fmtin: *const FORMATETC,
+            _fmtout: *mut FORMATETC,
+        ) -> HRESULT {
+            DV_E_FORMATETC
+        }
+        fn SetData(
+            &self,
+            _fmt: *const FORMATETC,
+            _medium: *const STGMEDIUM,
+            _release: BOOL,
+        ) -> windows::core::Result<()> {
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+        fn EnumFormatEtc(&self, _direction: u32) -> windows::core::Result<IEnumFORMATETC> {
+            unsafe {
+                SHCreateStdEnumFmtEtc(&[FORMATETC {
+                    cfFormat: CF_HDROP.0,
+                    ptd: ptr::null_mut(),
+                    dwAspect: DVASPECT_CONTENT.0,
+                    lindex: -1,
+                    tymed: TYMED_HGLOBAL.0 as u32,
+                }])
+            }
+        }
+        fn DAdvise(
+            &self,
+            _fmt: *const FORMATETC,
+            _advf: u32,
+            _sink: windows::core::Ref<IAdviseSink>,
+        ) -> windows::core::Result<u32> {
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+        fn DUnadvise(&self, _connection: u32) -> windows::core::Result<()> {
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+        fn EnumDAdvise(&self) -> windows::core::Result<IEnumSTATDATA> {
+            Err(Error::from_hresult(E_NOTIMPL))
+        }
+    }
 }
