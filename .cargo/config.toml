@@ -1,3 +1,5 @@
-# static_vcruntime docs: pair metabuild() with static CRT for best compatibility.
+# Fully static CRT (cargo-xwin does this by default; this also covers native
+# Windows builds). The static_vcruntime metabuild() approach conflicts with
+# cargo-xwin and must not be used here.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
