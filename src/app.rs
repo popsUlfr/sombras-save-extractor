@@ -489,6 +489,7 @@ impl PhotoAlbum {
         let selected = self.selected.contains(&ix);
         let drag_paths = self.selected_paths(ix);
         let badge_count = drag_paths.len();
+        let me = cx.entity();
 
         div()
             .id(("tile", ix))
@@ -537,8 +538,17 @@ impl PhotoAlbum {
                         }
                         cx.notify();
                     }))
-                    .on_drag(drag_paths.clone(), move |_v, _p, _w, cx| {
-                        cx.new(|_| DragBadge(badge_count))
+                    .on_drag(drag_paths.clone(), move |_v, _p, _w, app| {
+                        // Dragging an unselected tile selects it (drag starts with it).
+                        me.update(app, |album, cx| {
+                            if !album.selected.contains(&ix) {
+                                album.selected.clear();
+                                album.selected.insert(ix);
+                                album.anchor = Some(ix);
+                                cx.notify();
+                            }
+                        });
+                        app.new(|_| DragBadge(badge_count))
                     })
                     .external_drag_payload(move |paths: &Arc<Vec<PathBuf>>, _w, _cx| {
                         Some(ExternalDragPayload::Files(FileDragPaths::new(
