@@ -68,12 +68,10 @@ pub fn copy_files_uri(paths: &[&Path]) -> Result<()> {
 /// Register `paths` with the FileTransfer portal; returns the session key.
 /// Stale keys from our previous copy are stopped.
 #[cfg(target_os = "linux")]
-fn portal_transfer(paths: &[&Path]) -> Result<String> {
+pub(crate) fn portal_transfer(paths: &[&Path]) -> Result<String> {
     use std::{fs::File, sync::Mutex};
 
-    use ashpd::documents::file_transfer::{
-        AddFilesOptions, FileTransfer, StartTransferOptions,
-    };
+    use ashpd::documents::file_transfer::{AddFilesOptions, FileTransfer, StartTransferOptions};
 
     static LAST_KEY: Mutex<Option<String>> = Mutex::new(None);
 
@@ -89,10 +87,16 @@ fn portal_transfer(paths: &[&Path]) -> Result<String> {
                     .set_auto_stop(false),
             )
             .await?;
-        let files: Vec<File> =
-            paths.iter().map(File::open).collect::<std::io::Result<_>>()?;
+        let files: Vec<File> = paths
+            .iter()
+            .map(File::open)
+            .collect::<std::io::Result<_>>()?;
         proxy
-            .add_files(&key, &files.iter().collect::<Vec<_>>(), AddFilesOptions::default())
+            .add_files(
+                &key,
+                &files.iter().collect::<Vec<_>>(),
+                AddFilesOptions::default(),
+            )
             .await?;
         *LAST_KEY.lock().unwrap() = Some(key.clone());
         Ok(key)

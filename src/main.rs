@@ -39,6 +39,12 @@ enum Command {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    gpui_platform_linux::set_drag_portal_key_provider(|paths| {
+        let refs: Vec<&std::path::Path> =
+            paths.iter().map(std::path::PathBuf::as_path).collect();
+        clipboard::portal_transfer(&refs).ok().map(|key| key.into_bytes())
+    });
     let cli = Cli::parse();
     match cli.command {
         None => app::run(),

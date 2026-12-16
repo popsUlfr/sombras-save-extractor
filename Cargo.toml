@@ -22,6 +22,8 @@ gpui-scroll = { git = "https://github.com/popsUlfr/gpui-scroll.git", branch = "c
 [target.'cfg(target_os = "linux")'.dependencies]
 wl-clipboard-rs = "0.9"
 xdg = "3"
+# patched via [patch.crates-io]; used to register the drag portal-key provider
+gpui_platform_linux = "0.3"
 # same version/runtime gpui_platform_linux uses — keeps one zbus in the graph
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "documents"] }
 async-io = "2"
@@ -44,6 +46,9 @@ windows-core = "0.62"
 
 [build-dependencies]
 winresource = "0.1"
+
+[patch.crates-io]
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
 
 [package.metadata.winresource]
 OriginalFilename = "sombras-save-extractor.exe"
