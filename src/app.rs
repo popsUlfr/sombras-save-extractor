@@ -68,6 +68,7 @@ pub struct PhotoAlbum {
     photos: Vec<Photo>,
     tab: Tab,
     selected: HashSet<usize>,
+    anchor: Option<usize>,
     status: SharedString,
     scroll: ScrollHandle,
     focus: FocusHandle,
@@ -147,6 +148,7 @@ impl PhotoAlbum {
             photos: Vec::new(),
             tab: Tab::All,
             selected: HashSet::new(),
+            anchor: None,
             status: "No save loaded — use Open Save…".into(),
             scroll: ScrollHandle::default(),
             focus: cx.focus_handle(),
@@ -196,6 +198,22 @@ impl PhotoAlbum {
         cx.notify();
     }
 
+    /// Shift-click: add every visible tile between the anchor (last plain or
+    /// ctrl click, else the first visible tile) and `ix`, inclusive —
+    /// works in both directions.
+    fn select_range(&mut self, ix: usize) {
+        let order = self.indices();
+        let Some(pos) = order.iter().position(|&i| i == ix) else {
+            return;
+        };
+        let start = self
+            .anchor
+            .and_then(|a| order.iter().position(|&i| i == a))
+            .unwrap_or(0);
+        self.selected
+            .extend(order[start.min(pos)..=start.max(pos)].iter().copied());
+    }
+
     fn selected_paths(&self, ix: usize) -> Arc<Vec<PathBuf>> {
         if self.selected.len() > 1 && self.selected.contains(&ix) {
             let mut v: Vec<PathBuf> = self
@@ -215,6 +233,7 @@ impl PhotoAlbum {
     fn begin_load(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.loaded_path = Some(path.clone());
         self.selected.clear();
+        self.anchor = None;
         self.scroll = ScrollHandle::default();
         self.set_status(
             format!(
@@ -312,6 +331,7 @@ impl PhotoAlbum {
 
     fn on_clear(&mut self, cx: &mut Context<Self>) {
         self.selected.clear();
+        self.anchor = None;
         cx.notify();
     }
 
@@ -322,6 +342,7 @@ impl PhotoAlbum {
             Tab::Favourites => Tab::All,
         };
         self.selected.clear();
+        self.anchor = None;
         cx.notify();
     }
 
@@ -332,6 +353,7 @@ impl PhotoAlbum {
             Tab::Favourites => Tab::Sights,
         };
         self.selected.clear();
+        self.anchor = None;
         cx.notify();
     }
 
@@ -495,13 +517,23 @@ impl PhotoAlbum {
                     .on_click(cx.listener(move |album, e: &ClickEvent, _w, cx| {
                         let m = e.modifiers();
                         let multi = m.secondary(cx) || m.control || m.platform;
-                        if multi {
+                        if m.shift {
+                            album.select_range(ix);
+                        } else if multi {
                             if !album.selected.insert(ix) {
                                 album.selected.remove(&ix);
+                            }
+                            album.anchor = Some(ix);
+                        } else if album.selected.contains(&ix) {
+                            // Plain click on a selected tile deselects it.
+                            album.selected.remove(&ix);
+                            if album.anchor == Some(ix) {
+                                album.anchor = None;
                             }
                         } else {
                             album.selected.clear();
                             album.selected.insert(ix);
+                            album.anchor = Some(ix);
                         }
                         cx.notify();
                     }))
@@ -672,6 +704,7 @@ impl Render for PhotoAlbum {
                                 move |album, _: &ClickEvent, _w, cx| {
                                     album.tab = tab;
                                     album.selected.clear();
+                                    album.anchor = None;
                                     cx.notify();
                                 },
                             )
@@ -695,6 +728,7 @@ impl Render for PhotoAlbum {
                                         album.selected = album.indices().into_iter().collect();
                                     } else {
                                         album.selected.clear();
+                                        album.anchor = None;
                                     }
                                     cx.notify();
                                 },
