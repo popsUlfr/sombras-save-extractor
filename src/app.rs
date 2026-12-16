@@ -282,7 +282,6 @@ impl PhotoAlbum {
     // === actions ===
 
     fn begin_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_status("Pick a .sav file…", cx);
         cx.spawn_in(window, async move |this, cx| {
             let picked = cx
                 .background_executor()
@@ -296,9 +295,10 @@ impl PhotoAlbum {
                     dialog.pick_file()
                 })
                 .await;
-            this.update_in(cx, |album, window, cx| match picked {
-                Some(path) => album.begin_load(path, window, cx),
-                None => album.set_status("Nothing opened", cx),
+            this.update_in(cx, |album, window, cx| {
+                if let Some(path) = picked {
+                    album.begin_load(path, window, cx);
+                }
             })
             .ok();
         })
