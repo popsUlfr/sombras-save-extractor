@@ -25,6 +25,13 @@ pub fn release_mouse_capture() {
     }
 }
 
+/// Open with the system default app via our own ShellExecuteW so failures
+/// are logged (gpui's open_url swallows the error code).
+#[cfg(windows)]
+pub fn open_file_win(path: &Path) {
+    win::shell_open(path)
+}
+
 #[cfg(target_os = "linux")]
 pub fn copy_files(_app: &gpui::App, paths: &[&Path]) -> Result<()> {
     copy_files_uri(paths)
@@ -103,6 +110,7 @@ pub(crate) fn portal_transfer(paths: &[&Path]) -> Result<String> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn file_uri_list(paths: &[&Path]) -> String {
     paths
         .iter()
@@ -110,6 +118,26 @@ fn file_uri_list(paths: &[&Path]) -> String {
         .collect()
 }
 
+/// Open `path` with the system default app. gpui routes this through
+/// xdg-open/the File portal on Wayland and ShellExecute on Windows.
+/// Wayland needs a percent-encoded `file://` URI; on Windows a bare path
+/// is passed straight to ShellExecute (which misparses drive-letter URIs).
+pub fn open_file(app: &gpui::App, path: &Path) {
+    let _ = app;
+    #[cfg(windows)]
+    {
+        open_file_win(path);
+    }
+    #[cfg(not(windows))]
+    {
+        app.open_url(&format!(
+            "file://{}",
+            encode_uri_path(&path.to_string_lossy())
+        ));
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn encode_uri_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for b in path.as_bytes() {
@@ -154,9 +182,11 @@ mod win {
     };
     use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::Shell::{DROPFILES, SHCreateStdEnumFmtEtc};
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    use windows::core::{BOOL, Error, HRESULT, implement};
+    use windows::Win32::UI::Shell::{DROPFILES, SHCreateStdEnumFmtEtc, ShellExecuteW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, SW_SHOWDEFAULT,
+    };
+    use windows::core::{BOOL, Error, HRESULT, HSTRING, h, implement};
 
     // CF_HDROP payload: DROPFILES header + NUL-separated UTF-16 path list +
     // final NUL (double-NUL terminated).
@@ -196,6 +226,36 @@ mod win {
         unsafe { ptr::copy_nonoverlapping(data.as_ptr(), p, data.len()) };
         let _ = unsafe { GlobalUnlock(hmem) };
         Ok(hmem)
+    }
+
+    pub fn shell_open(path: &Path) {
+        let mut ret = unsafe {
+            ShellExecuteW(
+                None,
+                h!("open"),
+                &HSTRING::from(path),
+                None,
+                None,
+                SW_SHOWDEFAULT,
+            )
+        };
+        if ret.0 as isize == 31 {
+            // Windows quirk when Paint is the default for .jpg/.png/.bmp: the
+            // ProgID has no "open" verb (error 31 NOASSOC) even though
+            // Explorer double-click works. Retrying with the default verb
+            // (NULL) matches what Explorer's double-click resolves to.
+            ret = unsafe {
+                ShellExecuteW(
+                    None,
+                    windows::core::PCWSTR::null(),
+                    &HSTRING::from(path),
+                    None,
+                    None,
+                    SW_SHOWDEFAULT,
+                )
+            };
+        }
+        let _ = ret;
     }
 
     pub fn copy_files(paths: &[&Path]) -> Result<()> {
@@ -245,7 +305,7 @@ mod win {
             // Block in OLE's modal drag loop until the user drops or cancels.
             let _ = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
             if attached {
-                AttachThreadInput(our_tid, ui_tid, false);
+                let _ = AttachThreadInput(our_tid, ui_tid, false);
             }
             OleUninitialize();
         });

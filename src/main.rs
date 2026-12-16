@@ -41,13 +41,15 @@ enum Command {
 fn main() {
     #[cfg(target_os = "linux")]
     gpui_platform_linux::set_drag_portal_key_provider(|paths| {
-        let refs: Vec<&std::path::Path> =
-            paths.iter().map(std::path::PathBuf::as_path).collect();
-        clipboard::portal_transfer(&refs).ok().map(|key| key.into_bytes())
+        let refs: Vec<&std::path::Path> = paths.iter().map(std::path::PathBuf::as_path).collect();
+        clipboard::portal_transfer(&refs)
+            .ok()
+            .map(|key| key.into_bytes())
     });
     let cli = Cli::parse();
     match cli.command {
         None => app::run(),
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
         Some(Command::Parse { save: path, copy }) => {
             match save::parse(&std::fs::read(&path).unwrap()) {
                 Ok(photos) => {

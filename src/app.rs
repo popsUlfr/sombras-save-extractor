@@ -34,6 +34,7 @@ actions!(
     sombras,
     [
         OpenSave,
+        OpenPhoto,
         CopyImage,
         SelectAll,
         ClearSelection,
@@ -82,6 +83,7 @@ pub fn run() {
         cx.on_action(|_: &QuitApp, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("ctrl-c", CopyImage, None),
+            KeyBinding::new("ctrl-enter", OpenPhoto, None),
             KeyBinding::new("ctrl-a", SelectAll, None),
             KeyBinding::new("escape", ClearSelection, None),
             KeyBinding::new("ctrl-o", OpenSave, None),
@@ -324,6 +326,24 @@ impl PhotoAlbum {
         }
     }
 
+    fn on_open(&mut self, cx: &mut Context<Self>) {
+        match self.selected.len() {
+            0 => self.set_status("Select a photo first (click a thumbnail)", cx),
+            1 => {
+                let ix = *self.selected.iter().next().unwrap();
+                clipboard::open_file(cx, &self.photos[ix].image_path);
+                self.set_status(format!("Opened “{}”", self.photos[ix].name), cx);
+            }
+            n => {
+                for &ix in &self.selected {
+                    let path = self.photos[ix].image_path.clone();
+                    clipboard::open_file(cx, &path);
+                }
+                self.set_status(format!("Opened {n} photos"), cx);
+            }
+        }
+    }
+
     fn on_select_all(&mut self, cx: &mut Context<Self>) {
         self.selected = self.indices().into_iter().collect();
         cx.notify();
@@ -517,6 +537,18 @@ impl PhotoAlbum {
                     )
                     .on_click(cx.listener(move |album, e: &ClickEvent, _w, cx| {
                         let m = e.modifiers();
+                        let double = matches!(e, ClickEvent::Mouse(mc) if mc.up.click_count >= 2);
+                        if double && !m.shift && !m.control && !m.platform {
+                            // Double-click opens the clicked photo, selection kept.
+                            if !album.selected.contains(&ix) {
+                                album.selected.clear();
+                                album.selected.insert(ix);
+                                album.anchor = Some(ix);
+                            }
+                            clipboard::open_file(cx, &album.photos[ix].image_path);
+                            album.set_status(format!("Opened “{}”", album.photos[ix].name), cx);
+                            return;
+                        }
                         let multi = m.secondary(cx) || m.control || m.platform;
                         if m.shift {
                             album.select_range(ix);
@@ -649,10 +681,8 @@ impl Render for PhotoAlbum {
             .flex()
             .flex_col()
             .track_focus(&self.focus)
-            .on_action(cx.listener(|m, _: &CopyImage, _w, cx| {
-                eprintln!("[key] CopyImage sel={}", m.selected.len());
-                m.on_copy(cx)
-            }))
+            .on_action(cx.listener(|m, _: &CopyImage, _w, cx| m.on_copy(cx)))
+            .on_action(cx.listener(|m, _: &OpenPhoto, _w, cx| m.on_open(cx)))
             .on_action(cx.listener(|m, _: &OpenSave, w, cx| m.begin_open(w, cx)))
             .on_action(cx.listener(|m, _: &SelectAll, _w, cx| m.on_select_all(cx)))
             .on_action(cx.listener(|m, _: &ClearSelection, _w, cx| m.on_clear(cx)))
@@ -757,12 +787,14 @@ impl Render for PhotoAlbum {
                     .children(
                         [
                             ("copy", "Copy"),
+                            ("open_img", "Open"),
                             ("exp_sel", "Export selected…"),
                             ("exp_all", "Export all…"),
                         ]
                         .map(|(id, label)| {
                             let enabled = match id {
                                 "copy" => n_selected == 1,
+                                "open_img" => n_selected > 0,
                                 "exp_sel" => n_selected > 0,
                                 _ => n_total > 0,
                             };
@@ -774,6 +806,7 @@ impl Render for PhotoAlbum {
                                 enabled,
                                 move |album, _: &ClickEvent, window, cx| match id {
                                     "copy" => album.on_copy(cx),
+                                    "open_img" => album.on_open(cx),
                                     "exp_sel" => album.on_export_selected(window, cx),
                                     _ => album.on_export_all(window, cx),
                                 },
