@@ -305,6 +305,15 @@ impl PhotoAlbum {
         .detach();
     }
 
+    fn photo_label(&self, ix: usize) -> String {
+        let name: &str = &self.photos[ix].name;
+        if name.is_empty() {
+            format!("#{ix:03}")
+        } else {
+            name.to_string()
+        }
+    }
+
     fn on_copy(&mut self, cx: &mut Context<Self>) {
         match self.selected.len() {
             0 => self.set_status("Select a photo first (click a thumbnail)", cx),
@@ -313,7 +322,7 @@ impl PhotoAlbum {
                 let path = self.photos[ix].image_path.clone();
                 match clipboard::copy_files(cx, &[&path]) {
                     Ok(()) => self.set_status(
-                        format!("Copied “{}” as JPEG file", self.photos[ix].name),
+                        format!("Copied “{}” as JPEG file", self.photo_label(ix)),
                         cx,
                     ),
                     Err(e) => self.set_status(format!("Copy failed: {e}"), cx),
@@ -332,7 +341,7 @@ impl PhotoAlbum {
             1 => {
                 let ix = *self.selected.iter().next().unwrap();
                 clipboard::open_file(cx, &self.photos[ix].image_path);
-                self.set_status(format!("Opened “{}”", self.photos[ix].name), cx);
+                self.set_status(format!("Opened “{}”", self.photo_label(ix)), cx);
             }
             n => {
                 for &ix in &self.selected {
@@ -546,7 +555,7 @@ impl PhotoAlbum {
                                 album.anchor = Some(ix);
                             }
                             clipboard::open_file(cx, &album.photos[ix].image_path);
-                            album.set_status(format!("Opened “{}”", album.photos[ix].name), cx);
+                            album.set_status(format!("Opened “{}”", album.photo_label(ix)), cx);
                             return;
                         }
                         let multi = m.secondary(cx) || m.control || m.platform;
