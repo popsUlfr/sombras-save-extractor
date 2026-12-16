@@ -8,6 +8,8 @@ description = "SOMBRAS: negative frames photo extractor"
 strip = true
 lto = true
 panic = "abort"
+opt-level = "z"
+codegen-units = 1
 
 [dependencies]
 anyhow = "1"
