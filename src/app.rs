@@ -548,10 +548,14 @@ impl PhotoAlbum {
                                 cx.notify();
                             }
                         });
-                        // gpui's Windows backend never starts an external
-                        // drag, so hand the files to OLE ourselves.
+                        // gpui's Windows backend never starts an external drag,
+                        // so hand the files to OLE ourselves. Release gpui's
+                        // mouse capture first: without it OLE's loop starves.
                         #[cfg(windows)]
-                        crate::clipboard::start_drag(&drag_paths);
+                        {
+                            crate::clipboard::release_mouse_capture();
+                            crate::clipboard::start_drag(&drag_paths);
+                        }
                         app.new(|_| DragBadge(badge_count))
                     })
                     .external_drag_payload(move |paths: &Arc<Vec<PathBuf>>, _w, _cx| {

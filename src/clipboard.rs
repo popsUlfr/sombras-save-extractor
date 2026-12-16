@@ -16,6 +16,15 @@ pub fn start_drag(paths: &[std::path::PathBuf]) {
     win::start_drag(paths)
 }
 
+/// Release gpui's mouse capture so OLE's drag loop can receive mouse input.
+/// Must be called from the UI thread, at drag start, before `start_drag`.
+#[cfg(windows)]
+pub fn release_mouse_capture() {
+    unsafe {
+        windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture().ok();
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub fn copy_files(_app: &gpui::App, paths: &[&Path]) -> Result<()> {
     copy_files_uri(paths)
@@ -82,9 +91,8 @@ mod win {
         E_NOTIMPL, GlobalFree, HANDLE, HGLOBAL, POINT, S_OK,
     };
     use windows::Win32::System::Com::{
-        COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, DVASPECT_CONTENT, FORMATETC,
-        IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM,
-        STGMEDIUM_0, TYMED_HGLOBAL,
+        DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject, IDataObject_Impl, IEnumFORMATETC,
+        IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
     };
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -92,9 +100,12 @@ mod win {
     use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
     use windows::Win32::System::Ole::{
         CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DoDragDrop, IDropSource, IDropSource_Impl,
+        OleInitialize, OleUninitialize,
     };
     use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::Shell::{DROPFILES, SHCreateStdEnumFmtEtc};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     use windows::core::{BOOL, Error, HRESULT, implement};
 
     // CF_HDROP payload: DROPFILES header + NUL-separated UTF-16 path list +
@@ -166,16 +177,27 @@ mod win {
     pub fn start_drag(paths: &[PathBuf]) {
         let paths: Vec<PathBuf> = paths.to_vec();
         thread::spawn(move || unsafe {
-            if CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().is_err() {
+            if OleInitialize(None).is_err() {
                 return;
             }
+            // OLE's drag loop runs on this thread, but mouse input goes to
+            // the UI thread that got the button press. Share input state so
+            // DoDragDrop can capture the mouse (the UI thread keeps pumping
+            // messages meanwhile).
+            let hwnd = GetForegroundWindow();
+            let ui_tid = GetWindowThreadProcessId(hwnd, None);
+            let our_tid = GetCurrentThreadId();
+            let attached = AttachThreadInput(our_tid, ui_tid, true).as_bool();
             let obj = FileDrag { paths };
             let data: IDataObject = obj.clone().into();
             let source: IDropSource = obj.into();
             let mut effect = DROPEFFECT(0);
             // Block in OLE's modal drag loop until the user drops or cancels.
             let _ = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
-            CoUninitialize();
+            if attached {
+                AttachThreadInput(our_tid, ui_tid, false);
+            }
+            OleUninitialize();
         });
     }
 
