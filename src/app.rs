@@ -594,7 +594,8 @@ impl PhotoAlbum {
                         Some(ExternalDragPayload::Files(FileDragPaths::new(
                             paths.iter().map(|p| (p.clone(), false)),
                         )))
-                    }),
+                    })
+                    .tooltip(|_, app| app.new(|_| TileTip).into()),
             )
             .child(
                 div()
@@ -843,8 +844,14 @@ impl Render for PhotoAlbum {
                     .child(self.status.clone())
                     .child(div().flex_1())
                     .when(n_selected > 0, |d| {
-                        d.child(format!("{n_selected} selected"))
+                        d.child(
+                            div()
+                                .mr_3()
+                                .opacity(0.6)
+                                .child("Ctrl: multi · Shift: range"),
+                        )
                     })
+                    .child(format!("{n_selected} selected"))
                     .child(div().ml_2().child(concat!("v", env!("CARGO_PKG_VERSION")))),
             )
     }
@@ -866,6 +873,23 @@ impl Render for DragBadge {
                 self.0,
                 if self.0 == 1 { "" } else { "s" }
             ))
+    }
+}
+
+struct TileTip;
+
+impl Render for TileTip {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded(px(6.))
+            .bg(rgb(PANEL))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .text_color(rgb(FG))
+            .text_xs()
+            .px_3()
+            .py_2()
+            .child("Double-click opens · Ctrl+C copies · Drag & Drop")
     }
 }
 
